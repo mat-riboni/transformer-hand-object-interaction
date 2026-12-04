@@ -46,17 +46,17 @@ class DexYCBDataset(Dataset):
             joints_2d = torch.from_numpy(a["joint_2d"][0])
 
             return {
-                "rgb": rgb,                                      # [3, H, W], in [0, 1]
-                "depth": torch.from_numpy(depth.astype(np.int32)), # [H, W], valori originali
-                "seg": torch.from_numpy(a["seg"]),                # [H, W], etichette
-                "joints_2d": joints_2d,                           # [21, 2], pixel (x, y)
-                "valid_2d": ~(joints_2d == -1).all(dim=-1),       # [21]
-                "joints_3d": torch.from_numpy(a["joint_3d"][0]),  # [21, 3]
-                "mano": torch.from_numpy(a["pose_m"][0]),         # [51]
-                "hand_side": meta["mano_sides"][0],
-                "objects": {
+                "rgb": rgb,                                        # [3, H, W], in [0, 1]
+                "depth": torch.from_numpy(depth.astype(np.int32)), # [H, W], original values
+                "seg": torch.from_numpy(a["seg"]),                 # [H, W], segmentation
+                "joints_2d": joints_2d,                            # [21, 2], pixel (x, y)
+                "valid_2d": ~(joints_2d == -1).all(dim=-1),        # [21] true if there is at least one joint in the frame
+                "joints_3d": torch.from_numpy(a["joint_3d"][0]),   # [21, 3] 3d joints
+                "mano": torch.from_numpy(a["pose_m"][0]),          # [51]
+                "hand_side": meta["mano_sides"][0],                # Right or left
+                "objects": {                                       # Object in the scene
                     "ids": torch.tensor(meta["ycb_ids"]),
-                    "poses": torch.from_numpy(a["pose_y"]),      # [N, 3, 4]
+                    "poses": torch.from_numpy(a["pose_y"]),        # [N, 3, 4]
                 },
                 "grasp_candidate_id": meta["ycb_ids"][meta["ycb_grasp_ind"]],
                 "sequence": seq.name,
