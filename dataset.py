@@ -5,6 +5,7 @@ import numpy as np
 import torch
 import yaml
 from torch.utils.data import Dataset, default_collate
+import random
 
 
 class DexYCBDataset(Dataset):
@@ -63,6 +64,38 @@ class DexYCBDataset(Dataset):
                 "camera": camera.name,
                 "frame": int(frame),
             }
+
+
+    @staticmethod
+    def load_and_split_dataset(path, seed=17, train_transform=None):
+        """
+        args: path of the dataset (string or Path object)
+        returns: train set, validation set, test set
+        """
+
+        if not isinstance(path, Path):
+            path = Path(path)
+        sequences = []
+
+        # Paths of the sequences
+        for sequence in path.iterdir():  
+            if (sequence / "meta.yml").is_file():
+                sequences.append(sequence)
+
+        sequences.sort()
+ 
+        random.Random(seed).shuffle(sequences) # Random shuffle by sequence
+
+        # train = 80, val = 10, test = 10
+        n = len(sequences)
+        train_end = n * 8 // 10
+        val_end = n * 9 // 10
+
+        train_data = DexYCBDataset(sequences[:train_end], rgb_transform=train_transform)
+        val_data = DexYCBDataset(sequences[train_end:val_end])
+        test_data = DexYCBDataset(sequences[val_end:])
+
+        return (train_data, val_data, test_data)
 
 
 def collate_hoi(samples):
