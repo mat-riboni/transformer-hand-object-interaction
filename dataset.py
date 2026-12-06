@@ -9,8 +9,13 @@ import random
 
 
 class DexYCBDataset(Dataset):
-    def __init__(self, sequences, rgb_transform=None):
+    def __init__(self, sequences, rgb_transform=None, transform_prob=0.3):
+        """
+        rgb_transform: list of transformations
+        transform_prob: probability of applying the transformation on the sample
+        """
         self.rgb_transform = rgb_transform
+        self.transform_prob = transform_prob
         self.meta = {}
         self.samples = []
 
@@ -40,8 +45,12 @@ class DexYCBDataset(Dataset):
 
         rgb = torch.from_numpy(rgb)
         rgb = rgb.permute(2, 0, 1).float().div_(255)
-        if self.rgb_transform is not None:
-            rgb = self.rgb_transform(rgb)
+        if self.rgb_transform is not None and random.random() < self.transform_prob:
+            if isinstance(self.rgb_transform, list):
+                transform = random.choice(self.rgb_transform)
+                rgb = transform(rgb)
+            else:
+                rgb = self.rgb_transform(rgb)
 
         with np.load(path) as a:
             joints_2d = torch.from_numpy(a["joint_2d"][0])
@@ -67,7 +76,7 @@ class DexYCBDataset(Dataset):
 
 
     @staticmethod
-    def load_and_split_dataset(path, seed=17, train_transform=None):
+    def load_and_split_dataset(path, train_transform, transform_prob, seed=17):
         """
         args: path of the dataset (string or Path object)
         returns: train set, validation set, test set
@@ -91,7 +100,7 @@ class DexYCBDataset(Dataset):
         train_end = n * 8 // 10
         val_end = n * 9 // 10
 
-        train_data = DexYCBDataset(sequences[:train_end], rgb_transform=train_transform)
+        train_data = DexYCBDataset(sequences[:train_end], rgb_transform=train_transform, transform_prob=transform_prob)
         val_data = DexYCBDataset(sequences[train_end:val_end])
         test_data = DexYCBDataset(sequences[val_end:])
 
