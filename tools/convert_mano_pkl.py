@@ -1,3 +1,11 @@
+# One-time setup: convert the original MANO pkl files (which contain chumpy
+# objects, not installable on Python 3.12 + numpy 2) into plain-numpy pkl files
+# that HaMeR can load. Run once per hand, from the repo root:
+#   python tools/convert_mano_pkl.py \
+#     third_party/hamer/_DATA/data/mano/mano_v1_2/models/MANO_RIGHT.pkl \
+#     third_party/hamer/_DATA/data/mano/MANO_RIGHT.pkl
+#   (same for MANO_LEFT.pkl)
+
 import pickle
 import sys
 
@@ -24,8 +32,8 @@ def main(src, dst):
                 full = np.asarray(s["a"].state["x"])  # full array inside the inner stub
                 data[key] = full.ravel()[s["idxs"]].reshape(s["preferred_shape"])
 
-        with open(dst, "wb") as f:
-            pickle.dump(data, f)
+        with open(dst, "wb") as out:
+            pickle.dump(data, out)
 
 
 if __name__== "__main__":
