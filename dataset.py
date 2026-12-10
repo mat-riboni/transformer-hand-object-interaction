@@ -132,7 +132,6 @@ class DexYCBDataset(Dataset):
 
         return (train_data, val_data, test_data)
 
-
 def collate_hoi(samples):
     batch = default_collate([
         {k: v for k, v in sample.items() if k != "objects"}
