@@ -1,12 +1,18 @@
 # Smoke test: load pretrained HaMeR on the GPU and run it on a random image.
-# Run from third_party/hamer (config paths like _DATA/... are relative):
-#   cd third_party/hamer && python ../../tools/test_load_hamer.py
+# Run from the repo root:
+#   python -m tests.test_load_hamer
 
+import hamer.configs
 from hamer.models import load_hamer
 
 import torch 
 
-model, model_cfg=load_hamer("_DATA/hamer_ckpts/checkpoints/hamer.ckpt")
+from config import HAMER_CKPT, HAMER_DATA_DIR
+
+
+hamer.configs.CACHE_DIR_HAMER = str(HAMER_DATA_DIR)
+
+model, model_cfg=load_hamer(str(HAMER_CKPT))
 model.to("cuda").eval()
 
 img=torch.rand(1, 3, 256, 256, device="cuda")

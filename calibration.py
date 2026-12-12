@@ -4,8 +4,10 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+from config import CALIB_DIR
+
 @lru_cache(maxsize=None)
-def load_intrinsics(calib_dir, serial):
+def load_intrinsics(serial, calib_dir=CALIB_DIR):
     """Return the color camera matrix K, float32 array of shape (3, 3) """
     path= Path(calib_dir)/"intrinsics"/f"{serial}_640x480.yml"
     with open(path) as f:
@@ -16,7 +18,7 @@ def load_intrinsics(calib_dir, serial):
                      [0.0,0.0,1.0]], dtype=np.float32)
 
 @lru_cache(maxsize=None)
-def load_betas(calib_dir, mano_calib):
+def load_betas(mano_calib, calib_dir=CALIB_DIR):
     """Return the subjects's MANO shape parameters, float32 array of  shape (10,)"""
 
     path = Path(calib_dir)/f"mano_{mano_calib}"/ "mano.yml"
