@@ -36,7 +36,7 @@ class HamerDexYCB(Dataset):
         right = np.array([1.0 if hand_side == "right" else 0.0], dtype=np.float32)
 
         # HaMeR's own preprocessing (crop x2.5, resize 256, flip left hands, normalize)
-        item = ViTDetDataset(self.model_cfg, img_bgr, box, right)[0]
+        item = ViTDetDataset(self.model_cfg, img_bgr, box, right)[0]  # out: dict with img, personid, box_center, box_size, img_size, right
 
         gt_verts, gt_joints, _ = gt_mesh.get_gt_mesh(self.base.samples[i])
         item.update(gt_verts=gt_verts, gt_joints=gt_joints, sequence=sequence,

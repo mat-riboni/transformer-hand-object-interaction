@@ -4,3 +4,4 @@ venv
 __pycache__
 *.pdf
 /third_party
+crop_checks/
