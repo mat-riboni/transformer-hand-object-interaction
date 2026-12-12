@@ -1,12 +1,7 @@
 """Run HaMeR on a DexYCB split and save the predictions for the evaluation.
-
 Output: predictions/<run>/<split>.npz with
     pred_verts [N,778,3], pred_joints [N,21,3], gt_verts, gt_joints  (meters, camera coords)
     sequence, camera, frame, hand_side                                (to identify each frame)
-
-Run from the repo root, e.g.:
-    python infer_hamer.py                                    # pretrained HaMeR on test
-    python infer_hamer.py --ckpt path/to/ft.ckpt --run hamer_finetuned
 """
 import argparse
 
