@@ -2,6 +2,8 @@ from torch.utils.data import Dataset
 import numpy as np
 from hamer.datasets.vitdet_dataset import ViTDetDataset
 import gt_mesh
+import contextlib
+import io
 
 
 
@@ -36,9 +38,10 @@ class HamerDexYCB(Dataset):
         right = np.array([1.0 if hand_side == "right" else 0.0], dtype=np.float32)
 
         # HaMeR's own preprocessing (crop x2.5, resize 256, flip left hands, normalize)
-        item = ViTDetDataset(self.model_cfg, img_bgr, box, right)[0]  # out: dict with img, personid, box_center, box_size, img_size, right
+        with contextlib.redirect_stdout(io.StringIO()):
+            item = ViTDetDataset(self.model_cfg, img_bgr, box, right)[0]  # out: dict with img, personid, box_center, box_size, img_size, right
 
-        gt_verts, gt_joints, _ = gt_mesh.get_gt_mesh(self.base.samples[i])
+        gt_verts, gt_joints, mano_pose, betas, _ = gt_mesh.get_gt_mesh(self.base.samples[i])
         item.update(gt_verts=gt_verts, gt_joints=gt_joints, sequence=sequence,
-                    camera=camera, frame=frame, hand_side=hand_side)
+                    camera=camera, frame=frame, hand_side=hand_side, mano_pose=mano_pose, betas=betas, joints_2d=joints_2d)
         return item

@@ -3,7 +3,7 @@ import hamer.configs
 import torch
 from hamer.models import load_hamer
 from hamer.utils.renderer import cam_crop_to_full
-
+from torchvision.transforms import v2
 from calibration import load_intrinsics
 from config import DEXYCB_DIR, HAMER_CKPT, HAMER_DATA_DIR
 from dataset import DexYCBDataset
@@ -20,9 +20,18 @@ def load_model(ckpt=HAMER_CKPT, device="cuda"):
     return model.to(device).eval(), model_cfg
 
 
-def load_split(model_cfg, split="test"):
+def load_split(model_cfg, split="test", augment=False):
     """Return (DexYCBDataset, HamerDexYCB) for 'train', 'val' or 'test'."""
-    splits = DexYCBDataset.load_and_split_dataset(DEXYCB_DIR, False, False, seed=SPLIT_SEED)
+    variants=None
+    if augment:
+        variants = [
+            (v2.ColorJitter(
+                brightness=0.4, contrast=0.3, saturation=0.4
+            )),
+            (v2.GaussianBlur(kernel_size=9, sigma=2.0)),
+            (v2.GaussianNoise(sigma=0.04)),
+        ]    
+    splits = DexYCBDataset.load_and_split_dataset(DEXYCB_DIR, variants, 0.5, seed=SPLIT_SEED)
     base = dict(zip(["train", "val", "test"], splits))[split]
     return base, HamerDexYCB(base, model_cfg)
 
@@ -59,3 +68,45 @@ def to_camera(out, batch):
     )
 
     return pred_verts + cam_t[:, None], pred_joints + cam_t[:, None]
+
+
+def to_hamer_targets(batch, device="cuda"):
+    """DexYCB GT -> the targets of HaMeR's compute_loss (the opposite of to_camera)."""
+
+    right = batch["right"].to(device).float()
+    B = right.shape[0]
+    mult = 2 * right - 1  # 1 right, -1 left
+
+    # 2D: full-image pixels -> crop coords in [-0.5, 0.5], then mirror x for left hands
+    center = batch["box_center"].to(device).float()
+    size = batch["box_size"].to(device).float()
+    j2d = (batch["joints_2d"].to(device).float() - center[:, None]) / size[:, None, None]
+    j2d[..., 0] *= mult[:, None]
+
+    # 3D: mirror x for left hands. No translation needed: the 3D loss subtracts the wrist
+    j3d = batch["gt_joints"].to(device).float().clone()
+    j3d[..., 0] *= mult[:, None]
+
+    conf = torch.ones(B, 21, 1, device=device)  # confidence: all 21 joints are valid
+
+    # MANO: mirroring a rotation in axis-angle is (x, y, z) -> (x, -y, -z)
+    pose = batch["mano_pose"].to(device).float().reshape(B, 16, 3).clone()
+    pose[..., 1:] *= mult[:, None, None]
+    pose = pose.reshape(B, 48)
+
+    has = torch.ones(B, device=device)  # set to 0 to skip the MANO loss on a sample
+    return {
+        "keypoints_2d": torch.cat([j2d, conf], dim=-1),  # [B,21,3]
+        "keypoints_3d": torch.cat([j3d, conf], dim=-1),  # [B,21,4]
+        "mano_params": {
+            "global_orient": pose[:, :3],
+            "hand_pose": pose[:, 3:],
+            "betas": batch["betas"].to(device).float(),
+        },
+        "has_mano_params": {"global_orient": has, "hand_pose": has, "betas": has},
+        "mano_params_is_axis_angle": {
+            "global_orient": torch.ones(B, dtype=torch.bool, device=device),
+            "hand_pose": torch.ones(B, dtype=torch.bool, device=device),
+            "betas": torch.zeros(B, dtype=torch.bool, device=device),
+        },
+    }

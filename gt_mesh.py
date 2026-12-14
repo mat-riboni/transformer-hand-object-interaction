@@ -6,13 +6,18 @@ from smplx.lbs import batch_rodrigues
 from calibration import load_betas
 from config import CALIB_DIR, MANO_DIR
 import numpy as np
+from functools import lru_cache
 
 def load_meta(seq_dir):
     with open(Path(seq_dir) / "meta.yml") as f:
         return yaml.safe_load(f)
 
+@lru_cache(maxsize=None)
+def get_mano(mano_root, is_rhand):
+    return MANO(str(mano_root), is_rhand, use_pca=True, num_pca_comps=45, flat_hand_mean=False)
+
 def get_gt_mesh(frame_path, calib_dir=CALIB_DIR, mano_root=MANO_DIR):
-    """Return (vertices (778, 3), joints (21, 3), faces (1538, 3)) in meters."""
+    """Return (vertices (778, 3), joints (21, 3), mano_pose(48, ), betas(10, ) faces (1538, 3)) in meters."""
     frame_path = Path(frame_path)
     idx = frame_path.stem.split("_")[-1]
     meta = load_meta(frame_path.parent.parent)
@@ -23,7 +28,7 @@ def get_gt_mesh(frame_path, calib_dir=CALIB_DIR, mano_root=MANO_DIR):
 
     betas = load_betas(meta["mano_calib"][0], calib_dir) #(10,)
     is_rhand = meta["mano_sides"][0] == "right"
-    mano= MANO(str(mano_root), is_rhand, use_pca=True, num_pca_comps=45, flat_hand_mean=False)
+    mano= get_mano(mano_root, is_rhand)
 
     pose = torch.from_numpy(pose_m[:, :48]).float() #global rotation+ 45 PCA weights
     trans = torch.from_numpy(pose_m[:, 48:])  #translation
@@ -38,5 +43,5 @@ def get_gt_mesh(frame_path, calib_dir=CALIB_DIR, mano_root=MANO_DIR):
                    betas=torch.from_numpy(betas)[None], transl=trans)
 
     # smplx returns meters
-    return (out.vertices[0].numpy(), out.joints[0].numpy(),
+    return (out.vertices[0].numpy(), out.joints[0].numpy(), pose[0].numpy(), betas,
             mano.faces.astype(np.int64))
