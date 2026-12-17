@@ -29,7 +29,7 @@ class HamerDexYCB(Dataset):
         camera=sample["camera"] 
         frame=sample["frame"] 
 
-        img=(rgb.permute(1, 2, 0)*255).round().byte().numpy()
+        img=(rgb.permute(1, 2, 0).clamp(0, 1)*255).round().byte().numpy()
         img_bgr = np.ascontiguousarray(img[..., ::-1])
 
         #box around the 21 joints

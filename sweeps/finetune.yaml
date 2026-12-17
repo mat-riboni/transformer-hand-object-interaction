@@ -1,0 +1,33 @@
+# Hyperparameter sweep for fine-tuning the HaMeR head on DexYCB.
+# Run from the repo root:
+#   venv/bin/wandb sweep sweeps/finetune.yaml
+#   venv/bin/wandb agent <entity>/<project>/<sweep_id> --count 15
+
+program: train_hamer.py
+project: HaMeR-DexYCB
+name: finetune-head-lr-wd-bs
+method: bayes
+
+metric:
+  name: best_val_mpjpe
+  goal: minimize
+
+parameters:
+  lr:
+    distribution: log_uniform_values
+    min: 1.0e-6
+    max: 1.0e-4
+  weight_decay:
+    distribution: log_uniform_values
+    min: 1.0e-5
+    max: 1.0e-2
+  batch_size:
+    values: [16, 32, 64]
+  epochs:
+    value: 4
+
+command:
+  - ${env}
+  - venv/bin/python
+  - ${program}
+  - ${args}
