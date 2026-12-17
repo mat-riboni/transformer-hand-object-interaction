@@ -86,7 +86,7 @@ class DexYCBDataset(Dataset):
                 "depth": torch.from_numpy(depth.astype(np.int32)), # [H, W], original values
                 "seg": torch.from_numpy(a["seg"]),                 # [H, W], segmentation
                 "joints_2d": joints_2d,                            # [21, 2], pixel (x, y)
-                "valid_2d": ~(joints_2d == -1).all(dim=-1),        # [21] true if there is at least one joint in the frame
+                "valid_mask": joints_2d != -1,                     # [21] true if there is at least one joint in the frame
                 "joints_3d": torch.from_numpy(a["joint_3d"][0]),   # [21, 3] 3d joints
                 "mano": torch.from_numpy(a["pose_m"][0]),          # [51]
                 "hand_side": meta["mano_sides"][0],                # Right or left
@@ -131,7 +131,6 @@ class DexYCBDataset(Dataset):
         test_data = DexYCBDataset(sequences[val_end:])
 
         return (train_data, val_data, test_data)
-
 
 def collate_hoi(samples):
     batch = default_collate([
