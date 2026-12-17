@@ -38,8 +38,8 @@ from torch.utils.data import DataLoader, default_collate
 from tqdm import tqdm
 
 from dataset import DexYCBDataset, collate_hoi  # <- your dataloader file
-from hamer.hamer.datasets.vitdet_dataset import ViTDetDataset
-from hamer.hamer.models import load_hamer
+from hamer.datasets.vitdet_dataset import ViTDetDataset
+from hamer.models import load_hamer
 
 THRESHOLDS = torch.linspace(0, 50, 101, dtype=torch.float64)  # mm
 BOX_RESCALE = 2.5  # same value as HaMeR demo
@@ -201,6 +201,16 @@ class ManoGT:
             )
         return self._m[side]
 
+    def pca_to_axis_angle(self, side, pca):
+        """45 PCA coefficients [B,45] -> axis-angle hand pose [B,45].
+        With num_pca_comps=45 smplx silently sets use_pca=False and reads
+        hand_pose as axis-angle, so the PCA basis is applied here by hand
+        (the mean hand is still added by smplx since flat_hand_mean=False)."""
+        basis = torch.as_tensor(
+            self.layer(side).np_hand_components, dtype=pca.dtype, device=pca.device
+        )
+        return pca @ basis
+
     @torch.no_grad()
     def vertices(self, pose_m, betas, sides):
         """pose_m [B,51], betas [B,10] -> vertices [B,778,3] in metres (camera frame)."""
@@ -211,7 +221,7 @@ class ManoGT:
             o = self.layer(side)(
                 betas=betas[idx].to(self.device),
                 global_orient=m[:, :3],
-                hand_pose=m[:, 3:48],
+                hand_pose=self.pca_to_axis_angle(side, m[:, 3:48]),
                 transl=m[:, 48:51],
             )
             out[idx] = o.vertices
@@ -284,7 +294,7 @@ def report_calibration_residuals(
         o = layer(
             betas=beta.expand(F, 10),
             global_orient=pose[:, :3],
-            hand_pose=pose[:, 3:48],
+            hand_pose=mano.pca_to_axis_angle(side, pose[:, 3:48]),
             transl=pose[:, 48:51],
         )
         joints = torch.cat((o.joints, o.vertices[:, MANO_TIP_VERTEX_IDS]), dim=1)
@@ -367,7 +377,6 @@ def evaluate(args):
     skipped = 0
 
     for batch in tqdm(loader, desc=f"HaMeR on DexYCB/{args.split}"):
-        print(batch.keys())
         B = batch["rgb"].shape[0]
         keep, items = [], []
 
@@ -396,8 +405,6 @@ def evaluate(args):
         inp = default_collate(items)
         inp = {k: (v.to(device) if torch.is_tensor(v) else v) for k, v in inp.items()}
         out = model(inp)
-
-        print(out.keys())
 
         fx = torch.tensor([intr[batch["camera"][i]][0] for i in keep], device=device)
         cx = torch.tensor([intr[batch["camera"][i]][2] for i in keep], device=device)
@@ -448,7 +455,7 @@ def main():
     )
     ap.add_argument(
         "--mano_dir",
-        default="_DATA/data/mano",
+        default="third_party/hamer/_DATA/data/mano",
         help="folder with MANO_RIGHT.pkl (MANO_LEFT.pkl if needed)",
     )
     ap.add_argument(
@@ -458,7 +465,7 @@ def main():
     )
     ap.add_argument(
         "--checkpoint",
-        default="_DATA/hamer_ckpts/checkpoints/hamer.ckpt",
+        default="third_party/hamer/_DATA/hamer_ckpts/checkpoints/hamer.ckpt",
         help="pretrained (default) or your fine-tuned .ckpt",
     )
     ap.add_argument("--split", default="test", choices=["train", "val", "test"])
@@ -469,7 +476,7 @@ def main():
         default=0,
         help="DataLoader workers (0 avoids shared-memory limits in containers)",
     )
-    ap.add_argument("--seed", type=int, default=17, help="must match the split seed")
+    ap.add_argument("--seed", type=int, default=67, help="must match the split seed")
     ap.add_argument("--out", default="hamer_results.json")
     args = ap.parse_args()
 
