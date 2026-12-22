@@ -256,3 +256,40 @@ The train/val/test split is done by sequence (80/10/10) with **seed 67**: always
 same seed in every script, otherwise results are not comparable.
 
 ---
+
+## 9. HOI tuning, training and inference
+
+Use the project venv with HaMeR installed in editable mode, the pretrained
+checkpoint, both converted MANO files and the DexYCB data described above.
+Install the remaining packages with `python -m pip install -r requirements-hoi.txt`.
+For local runs use `export WANDB_MODE=offline`. For online tracking run
+`wandb login` and leave `WANDB_MODE` unset.
+
+1. Run `python tune_hoi.py` to compare six learning rate and dropout pairs.
+   Each trial starts from the same head initialization and sees the same
+   shuffled sample order. The search samples up to 32 annotated frames per
+   training sequence and evaluates the entire validation split. It caches
+   pooled ViT features in memory once, so image augmentation is disabled.
+   In W&B, compare runs in the same `hoi-search-...` group. The local
+   `checkpoints/hoi-search-*.json` ranks the best validation losses across
+   five epochs, with loss weights held fixed. Check the hand and object
+   errors separately before choosing a setting.
+2. Copy the selected `lr` and `dropout` into `CONFIG` in `hoi_training.py`.
+   Run `python hoi_training.py` to train fresh heads on the full training split.
+   Keep the crop factor and loss weights fixed for this comparison. Each
+   run writes `best.pt`, `last.pt` and `history.json` in `checkpoints/hoi-<id>/`.
+   The minimum coverage threshold applies only to training.
+3. Run `python infer_hoi.py checkpoints/hoi-<id>/best.pt --split val` to verify
+   the selected run. Replace `<id>` with the run ID. Use `--limit 16` for a
+   small check and reserve `--split test` for the final model. Inference
+   reads the checkpoint configuration, requires no W&B login and evaluates
+   all annotated hands in the selected split regardless of coverage.
+
+Predictions and a metrics summary are saved under `predictions/hoi-<id>/`.
+The NPZ includes frame IDs, camera intrinsics, coverage, ground truth and
+predictions. Coordinates use camera axes and meters. Quaternions use
+`(w, x, y, z)`. The direct joint predictions are relative to the predicted
+MANO wrist. `pred_joints` adds this wrist to recover absolute coordinates.
+`pred_mano_joints` stores the separate MANO reconstruction. This evaluation
+uses annotated hand boxes, handedness, calibrated shape parameters and
+the known grasp-candidate category.

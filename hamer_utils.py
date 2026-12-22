@@ -1,4 +1,11 @@
 """Helpers shared by the HaMeR scripts (sanity checks, inference, later fine-tuning)."""
+import os
+import sys
+import zipfile
+
+if sys.platform == "darwin":
+    os.environ.setdefault("PYOPENGL_PLATFORM", "darwin")
+
 import hamer.configs
 import torch
 from hamer.models import load_hamer
@@ -19,18 +26,44 @@ def load_model(ckpt=HAMER_CKPT, device="cuda"):
     return model.to(device).eval(), model_cfg
 
 
+def load_backbone(checkpoint_name=None):
+    """Load only the pretrained ViT, without instantiating the demo renderer."""
+    from hamer.models.backbones import create_backbone
+
+    checkpoint = HAMER_CKPT.with_name(checkpoint_name) if checkpoint_name else HAMER_CKPT
+    if not zipfile.is_zipfile(checkpoint) and checkpoint.name in {"hamer.ckpt", "hamer_verified.ckpt"}:
+        alternate = "hamer_verified.ckpt" if checkpoint == HAMER_CKPT else "hamer.ckpt"
+        checkpoint = HAMER_CKPT.with_name(alternate)
+    if not zipfile.is_zipfile(checkpoint):
+        raise FileNotFoundError(f"Missing or invalid HaMeR checkpoint in {checkpoint.parent}")
+    cfg = hamer.configs.get_config(str(checkpoint.parent.parent / "model_config.yaml"))
+    # Match the crop override in HaMeR's load_hamer.
+    if "BBOX_SHAPE" not in cfg.MODEL:
+        cfg.defrost()
+        cfg.MODEL.BBOX_SHAPE = [192, 256]
+        cfg.freeze()
+    state = torch.load(checkpoint, map_location="cpu", mmap=True, weights_only=True)["state_dict"]
+    weights = {k.removeprefix("backbone."): v for k, v in state.items() if k.startswith("backbone.")}
+    backbone = create_backbone(cfg)
+    backbone.load_state_dict(weights, strict=True, assign=True)
+    return backbone, cfg, checkpoint
+
+
+def load_base_splits(augment=False, seed=SPLIT_SEED):
+    """Use identical sequence splits and training augmentation in HaMeR and HOI."""
+    transforms = None
+    if augment:
+        transforms = [
+            v2.ColorJitter(brightness=0.4, contrast=0.3, saturation=0.4),
+            v2.GaussianBlur(kernel_size=9, sigma=2.0),
+            v2.GaussianNoise(sigma=0.04),
+        ]
+    return DexYCBDataset.load_and_split_dataset(DEXYCB_DIR, transforms, 0.5, seed=seed)
+
+
 def load_split(model_cfg, split="test", augment=False):
     """Return (DexYCBDataset, HamerDexYCB) for 'train', 'val' or 'test'."""
-    variants=None
-    if augment:
-        variants = [
-            (v2.ColorJitter(
-                brightness=0.4, contrast=0.3, saturation=0.4
-            )),
-            (v2.GaussianBlur(kernel_size=9, sigma=2.0)),
-            (v2.GaussianNoise(sigma=0.04)),
-        ]    
-    splits = DexYCBDataset.load_and_split_dataset(DEXYCB_DIR, variants, 0.5, seed=SPLIT_SEED)
+    splits = load_base_splits(augment)
     base = dict(zip(["train", "val", "test"], splits))[split]
     return base, HamerDexYCB(base, model_cfg)
 

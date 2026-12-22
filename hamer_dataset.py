@@ -121,14 +121,23 @@ class DexYCBDataset(Dataset):
 class HamerDexYCB(Dataset):
     """Adapt one DexYCB split to HaMeR, keeping only annotated hands."""
 
-    def __init__(self, base: DexYCBDataset, model_cfg):
+    mirror_left = True
+
+    def __init__(self, base: DexYCBDataset, model_cfg, *, rescale_factor=2.5):
+        if not np.isfinite(rescale_factor) or rescale_factor <= 0:
+            raise ValueError("rescale_factor must be finite and positive")
         self.base = base
         self.model_cfg = model_cfg
+        self.rescale_factor = rescale_factor
         self.valid = []
         for i, path in enumerate(base.samples):
             with np.load(path) as labels:
-                if not np.all(labels["joint_2d"] == -1):
-                    self.valid.append(i)
+                joints = labels["joint_2d"][0]
+                if not np.all(joints == -1):
+                    self._index_hand(i, joints, labels)
+
+    def _index_hand(self, index, joints, labels):
+        self.valid.append(index)
 
     def __len__(self):
         return len(self.valid)
@@ -136,35 +145,126 @@ class HamerDexYCB(Dataset):
     def __getitem__(self, index):
         # Keep HaMeR and MANO optional for the EDA notebook.
         from hamer.datasets.vitdet_dataset import ViTDetDataset
-        from gt_mesh import mesh_from_pose
 
         path = self.base.samples[self.valid[index]]
         with np.load(path) as labels:
             hand = self.base.read_hand(path, labels)
-            pose_m = labels["pose_m"]
+            targets = self._targets(path, labels, labels["pose_m"])
 
         rgb = hand.pop("rgb")
         img = (rgb.permute(1, 2, 0).clamp(0, 1) * 255).round().byte().numpy()
         img_bgr = np.ascontiguousarray(img[..., ::-1])
         joints = np.asarray(hand["joints_2d"], dtype=np.float32)
         box = np.concatenate([joints.min(axis=0), joints.max(axis=0)])[None]
-        right = np.array([hand["hand_side"] == "right"], dtype=np.float32)
+        right = np.float32(hand["hand_side"] == "right")
+        # ViTDet uses right=0 to mirror the crop. Preserve the actual side below.
+        crop_side = np.array([right if self.mirror_left else 1], dtype=np.float32)
 
         # ViTDetDataset prints the downsampling factor for every crop.
         with contextlib.redirect_stdout(io.StringIO()):
-            item = ViTDetDataset(self.model_cfg, img_bgr, box, right)[0]
+            item = ViTDetDataset(
+                self.model_cfg, img_bgr, box, crop_side, rescale_factor=self.rescale_factor
+            )[0]
+        return {**item, **hand, **targets, "right": right}
+
+    def _targets(self, path, labels, pose_m):
+        from gt_mesh import mesh_from_pose
 
         mesh = mesh_from_pose(pose_m, self.base.meta[path.parent.parent])
         if mesh is None:
             raise ValueError(f"Missing MANO pose for annotated hand in {path}")
         gt_verts, gt_joints, mano_pose, betas, _ = mesh
         return {
-            **item,
-            **hand,
             "gt_verts": gt_verts,
             "gt_joints": gt_joints,
             "mano_pose": mano_pose,
             "betas": betas,
+        }
+
+
+class HOIDataset(HamerDexYCB):
+    """Hand-centered crops and grasp-candidate targets in camera coordinates.
+
+    Use the default DataLoader collator. Object IDs are 1-based for HOIModel,
+    translations are in meters and unit quaternions are ordered (w, x, y, z).
+    object_coverage_pct is the percentage of visible object pixels retained
+    by the ViT crop. An empty full-frame mask gives 0% and object_visible_in_frame=False.
+    min_object_coverage_pct is inclusive. By default all annotated hands are kept.
+    """
+
+    # A horizontal flip would also reflect the object and change its orientation.
+    mirror_left = False
+
+    def __init__(self, base, model_cfg, *, rescale_factor=2.5, min_object_coverage_pct=0.0):
+        if not 0 <= min_object_coverage_pct <= 100:
+            raise ValueError("min_object_coverage_pct must be between 0 and 100")
+        self.min_object_coverage_pct = min_object_coverage_pct
+        self.object_coverage_pct = []
+        self.object_visible_in_frame = []
+        super().__init__(base, model_cfg, rescale_factor=rescale_factor)
+
+    def _index_hand(self, index, joints, labels):
+        # Read segmentation once at indexing time, before loading any RGB or MANO data.
+        meta = self.base.meta[self.base.samples[index].parent.parent]
+        object_id = meta["ycb_ids"][meta["ycb_grasp_ind"]]
+        mask = labels["seg"] == object_id
+        total = np.count_nonzero(mask)
+        coverage = 0.0
+        if total:
+            x0, y0, x1, y1 = self._vit_bounds(joints)
+            retained = np.count_nonzero(mask[y0:y1, x0:x1])
+            coverage = 100.0 * retained / total
+        if coverage >= self.min_object_coverage_pct:
+            self.valid.append(index)
+            self.object_coverage_pct.append(np.float32(coverage))
+            self.object_visible_in_frame.append(total > 0)
+
+    def _vit_bounds(self, joints):
+        """Half-open bounds in source pixels, excluding padding outside the frame."""
+        low, high = joints.min(axis=0), joints.max(axis=0)
+        center = (low + high) / 2
+        # ViTDet expands the hand box to BBOX_SHAPE, then takes a square crop.
+        width, height = self.rescale_factor * (high - low)
+        cfg = self.model_cfg.MODEL
+        shape = cfg.get("BBOX_SHAPE")
+        side = max(width, height)
+        if shape is not None:
+            w, h = shape
+            side = max(side, width * h / w, height * w / h)
+        # HOIModel removes 32 columns on each side of the resized square.
+        half = side / 2 * np.array([1 - 64 / cfg.IMAGE_SIZE, 1])
+        bounds = np.concatenate([center - half, center + half])
+        return np.maximum(0, np.ceil(bounds).astype(int))
+
+    def __getitem__(self, index):
+        item = super().__getitem__(index)
+        item["object_coverage_pct"] = self.object_coverage_pct[index]
+        item["object_visible_in_frame"] = self.object_visible_in_frame[index]
+        return item
+
+    def _targets(self, path, labels, pose_m):
+        from scipy.spatial.transform import Rotation
+        from calibration import load_intrinsics
+
+        targets = super()._targets(path, labels, pose_m)
+        joints = targets["gt_joints"]
+        meta = self.base.meta[path.parent.parent]
+        idx = meta["ycb_grasp_ind"]
+        object_id = meta["ycb_ids"][idx]
+        pose = labels["pose_y"][idx]
+        rotation = Rotation.from_matrix(pose[:, :3])
+        hand_t = pose_m[0, 48:51].astype(np.float32)
+        object_t = pose[:, 3].astype(np.float32)
+
+        return {
+            **targets,
+            "object_id": object_id,
+            "hand_translation": hand_t,
+            "relative_joints": joints - joints[:1],  # wrist-relative, [21, 3]
+            "object_translation": object_t,
+            "object_rotation": rotation.as_quat(canonical=True, scalar_first=True).astype(np.float32),
+            "relative_translation": object_t - hand_t,
+            "intrinsics": load_intrinsics(path.parent.name),  # full RGB frame
         }
 
 

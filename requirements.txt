@@ -81,3 +81,13 @@ wandb==0.32.0
 wcwidth==0.9.6
 wget==3.2
 xxhash==4.1.0
+einops
+pyrender==0.1.45
+pytorch-lightning==2.6.6
+scikit-image
+smplx==0.1.28
+timm
+wandb
+webdataset
+yacs
+
