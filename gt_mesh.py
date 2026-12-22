@@ -21,8 +21,12 @@ def get_gt_mesh(frame_path, calib_dir=CALIB_DIR, mano_root=MANO_DIR):
     frame_path = Path(frame_path)
     idx = frame_path.stem.split("_")[-1]
     meta = load_meta(frame_path.parent.parent)
+    with np.load(frame_path.with_name(f"labels_{idx}.npz")) as labels:
+        return mesh_from_pose(labels["pose_m"], meta, calib_dir, mano_root)
 
-    pose_m = np.load(frame_path.parent/f"labels_{idx}.npz")["pose_m"] #(1, 51)
+
+def mesh_from_pose(pose_m, meta, calib_dir=CALIB_DIR, mano_root=MANO_DIR):
+    """Build the GT mesh from an already loaded DexYCB pose and sequence metadata."""
     if np.all(pose_m==0):
         return None
 

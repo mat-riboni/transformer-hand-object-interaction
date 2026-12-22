@@ -6,8 +6,7 @@ from hamer.utils.renderer import cam_crop_to_full
 from torchvision.transforms import v2
 from calibration import load_intrinsics
 from config import DEXYCB_DIR, HAMER_CKPT, HAMER_DATA_DIR
-from dataset import DexYCBDataset
-from hamer_dataset import HamerDexYCB
+from hamer_dataset import DexYCBDataset, HamerDexYCB
 
 SPLIT_SEED = 67  # same seed as EDA.ipynb: always use this one
 

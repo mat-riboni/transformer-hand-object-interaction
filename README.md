@@ -19,7 +19,7 @@ excluded from git (see `.gitignore`) and must be downloaded or created by hand.
 ```
 transformer-hand-object-interaction/        <- repo root: run everything from here
 ├── config.py                               <- all project paths
-├── dataset.py, hamer_dataset.py, hamer_utils.py, gt_mesh.py, calibration.py
+├── hamer_dataset.py, hamer_utils.py, gt_mesh.py, calibration.py
 ├── infer_hamer.py, train_hamer.py
 ├── tools/convert_mano_pkl.py
 ├── tests/
@@ -201,6 +201,15 @@ ls datasets/dex-ycb-10pct | wc -l        # 100
 ls datasets/calibration/intrinsics       # 8 *_640x480.yml files
 python -m tests.test_calibration         # projects joint_3d with the intrinsics and compares with joint_2d
 ```
+
+### Loading frames
+
+`hamer_dataset.py` provides two datasets that share the same sequence split.
+`DexYCBDataset` returns full frames, including frames without a hand. Use
+`collate_hoi` for batches because object counts vary. For training and inference,
+`hamer_utils.load_split(model_cfg, split)` returns the full split and its
+`HamerDexYCB` wrapper. The wrapper skips unannotated frames, reads only the
+fields needed for HaMeR and works with the default PyTorch collator.
 
 ---
 

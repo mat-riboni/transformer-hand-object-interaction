@@ -9,14 +9,13 @@ from hamer.models import load_hamer
 
 import hamer.configs
 
-from dataset import DexYCBDataset
-from hamer_dataset import HamerDexYCB
+from hamer_dataset import DexYCBDataset, HamerDexYCB
 
 
 hamer.configs.CACHE_DIR_HAMER = str(HAMER_DATA_DIR)
 
 _, model_cfg = load_hamer(str(HAMER_CKPT))
-_, _, test_data = DexYCBDataset.load_and_split_dataset(DEXYCB_DIR, False,False, seed=67)  
+_, _, test_data = DexYCBDataset.load_and_split_dataset(DEXYCB_DIR, seed=67)
 ds = HamerDexYCB(test_data, model_cfg)
 
 # frames from a left-hand sequence + 4 from the others
