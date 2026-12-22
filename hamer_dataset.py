@@ -10,7 +10,6 @@ import yaml
 from torch.utils.data import Dataset, default_collate
 
 
-# Standard YCB objects mapping: ID -> Name
 YCB_CLASSES = {
     1: "002_master_chef_can",
     2: "003_cracker_box",
@@ -40,6 +39,7 @@ class DexYCBDataset(Dataset):
     """Full DexYCB frames for exploration, including frames without a hand."""
 
     def __init__(self, sequences, rgb_transform=None, transform_prob=0.3):
+
         self.rgb_transform = rgb_transform
         self.transform_prob = transform_prob
         self.meta = {}
@@ -60,10 +60,12 @@ class DexYCBDataset(Dataset):
         frame = path.stem.removeprefix("labels_")
         color_path = camera / f"color_{frame}.jpg"
         rgb = cv2.imread(str(color_path), cv2.IMREAD_COLOR_RGB)
+
         if rgb is None:
             raise OSError(f"Cannot read {color_path}")
 
         rgb = torch.from_numpy(rgb).permute(2, 0, 1).float().div_(255)
+
         if self.rgb_transform is not None and random.random() < self.transform_prob:
             transform = self.rgb_transform
             if isinstance(transform, list):
@@ -80,11 +82,13 @@ class DexYCBDataset(Dataset):
         }
 
     def __getitem__(self, index):
+
         path = self.samples[index]
         meta = self.meta[path.parent.parent]
         frame = path.stem.removeprefix("labels_")
         depth_path = path.with_name(f"aligned_depth_to_color_{frame}.png")
         depth = cv2.imread(str(depth_path), cv2.IMREAD_UNCHANGED)
+
         if depth is None:
             raise OSError(f"Cannot read {depth_path}")
 
@@ -124,12 +128,15 @@ class HamerDexYCB(Dataset):
     mirror_left = True
 
     def __init__(self, base: DexYCBDataset, model_cfg, *, rescale_factor=2.5):
-        if not np.isfinite(rescale_factor) or rescale_factor <= 0:
+
+        if rescale_factor <= 0:
             raise ValueError("rescale_factor must be finite and positive")
+        
         self.base = base
         self.model_cfg = model_cfg
         self.rescale_factor = rescale_factor
         self.valid = []
+
         for i, path in enumerate(base.samples):
             with np.load(path) as labels:
                 joints = labels["joint_2d"][0]
@@ -143,10 +150,11 @@ class HamerDexYCB(Dataset):
         return len(self.valid)
 
     def __getitem__(self, index):
-        # Keep HaMeR and MANO optional for the EDA notebook.
+
         from hamer.datasets.vitdet_dataset import ViTDetDataset
 
         path = self.base.samples[self.valid[index]]
+
         with np.load(path) as labels:
             hand = self.base.read_hand(path, labels)
             targets = self._targets(path, labels, labels["pose_m"])
@@ -196,11 +204,14 @@ class HOIDataset(HamerDexYCB):
     mirror_left = False
 
     def __init__(self, base, model_cfg, *, rescale_factor=2.5, min_object_coverage_pct=0.0):
+
         if not 0 <= min_object_coverage_pct <= 100:
             raise ValueError("min_object_coverage_pct must be between 0 and 100")
+        
         self.min_object_coverage_pct = min_object_coverage_pct
         self.object_coverage_pct = []
         self.object_visible_in_frame = []
+        
         super().__init__(base, model_cfg, rescale_factor=rescale_factor)
 
     def _index_hand(self, index, joints, labels):
