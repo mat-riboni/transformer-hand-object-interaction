@@ -10,16 +10,24 @@ import torch
 import wandb
 from torch.utils.data import DataLoader, Subset
 from tqdm import tqdm
+import yaml
 
 from config import REPO_ROOT
 from hoi_model import HOIModel
 from hoi_training import CONFIG, PROJECT, TARGET_FIELDS, fit, make_loaders, select_device
 
-LEARNING_RATES = (1e-4, 3e-4, 1e-3)
-DROPOUTS = (0.0, 0.2)
-EPOCHS = 5
-TRAIN_PER_SEQUENCE = 32
-VAL_PER_SEQUENCE = None  
+##SWEEP = yaml.safe_load((REPO_ROOT / "sweeps" / "hoi.yaml").read_text())
+#COUNT = 15
+#EPOCHS = 10
+#TRAIN_PER_SEQUENCE = 32
+VAL_PER_SEQUENCE = None
+
+SWEEP = yaml.safe_load((REPO_ROOT / "sweeps" / "hoi_full.yaml").read_text())
+COUNT = 1
+EPOCHS = 20
+TRAIN_PER_SEQUENCE = None
+
+
 
 def sample_sequences(dataset, limit, seed):
     if limit is None:
@@ -64,20 +72,22 @@ def main():
 
     ranking = []
     report = REPO_ROOT / "checkpoints" / f"{group}.json"
-    for lr, dropout in product(LEARNING_RATES, DROPOUTS):
-        config = dict(settings, lr=lr, dropout=dropout)
-        with wandb.init(project=PROJECT, group=group, job_type="hoi-tuning", config=config,
-                        name=f"lr-{lr:g}-dropout-{dropout:g}") as run:
+    def trial():
+        with wandb.init(project=PROJECT, group=group, job_type="hoi-tuning", config=settings) as run:
+            config = run.config
             # Reset shuffle order and weights for each trial, independently of other trials.
             generator = torch.Generator().manual_seed(config["seed"])
             train_loader = DataLoader(train_data, config["batch_size"], shuffle=True, generator=generator)
             val_loader = DataLoader(val_data, config["batch_size"])
             score, path = fit(run, device, backbone, checkpoint, train_loader, val_loader)
             best = torch.load(path, map_location="cpu", weights_only=True)
-            ranking.append(dict(lr=lr, dropout=dropout, best_val_loss=score,
+            ranking.append(dict(**{k: config[k] for k in SWEEP["parameters"]}, best_val_loss=score,
                                 epoch=best["epoch"], metrics=best["val"],
                                 checkpoint=str(path.relative_to(REPO_ROOT))))
         save_ranking(report, settings, ranking)
+
+    sweep_id = wandb.sweep(SWEEP, project=PROJECT)
+    wandb.agent(sweep_id, function=trial, project=PROJECT, count=COUNT)
     winner = ranking[0]
     print(f"Results: {report}\nBest: lr={winner['lr']}, dropout={winner['dropout']}, "
           f"val loss={winner['best_val_loss']:.5f}")

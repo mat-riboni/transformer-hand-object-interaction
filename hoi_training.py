@@ -25,8 +25,21 @@ DEFAULT_WEIGHTS = dict(mesh=1., pose=0.01, joints=10., hand_translation=1.,
                        object_translation=1., object_rotation=0.01, relative_translation=1.)
 
 CONFIG = dict(epochs=20, batch_size=32,
-              lr=3e-4, weight_decay=1e-4, seed=67, augment=False,
+              lr=3e-4, weight_decay=1e-4, dropout=0.2, seed=67, augment=False,
               rescale_factor=2.5, min_object_coverage_pct=0., weights=DEFAULT_WEIGHTS)
+
+
+TARGET_FIELDS = ("object_id", "right", "betas", "gt_verts", "gt_joints", "mano_pose",
+                 "relative_joints", "hand_translation", "object_translation", "object_rotation",
+                 "relative_translation")
+
+
+def select_device():
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
 
 
 def make_loaders(cfg, config, device):
@@ -54,16 +67,15 @@ def run_epoch(model, mesh, loader, device, weights, optimizer=None):
 
     totals, count = {}, 0
 
-    fields = ("img", "object_id", "right", "betas", "gt_verts", "gt_joints", "mano_pose",
-              "relative_joints", "hand_translation", "object_translation", "object_rotation",
-              "relative_translation")
-    
     for raw in tqdm(loader, desc="train" if training else "val"):
-        batch = {key: raw[key].to(device, non_blocking=True) for key in fields}
+        batch = {key: raw[key].to(device, non_blocking=True) for key in TARGET_FIELDS}
 
         with torch.set_grad_enabled(training):
 
-            pred = model(batch["img"], batch["object_id"])
+            if "pooled" in raw:  # ViT features already computed by tune_hoi.py
+                pred = model.forward_heads(raw["pooled"].to(device), batch["object_id"])
+            else:
+                pred = model(raw["img"].to(device, non_blocking=True), batch["object_id"])
             vertices, joints = mesh(pred["mano_pose"], pred["hand_translation"],
                                     batch["betas"], batch["right"])
             
@@ -78,7 +90,7 @@ def run_epoch(model, mesh, loader, device, weights, optimizer=None):
                 terms.update(validation_metrics(pred, batch, vertices, joints)) # Computes also metrics fo validation
 
         terms["loss"] = loss
-        n = len(batch["img"])
+        n = len(batch["object_id"])
         count += n
 
         for metric, value in terms.items():
@@ -87,25 +99,19 @@ def run_epoch(model, mesh, loader, device, weights, optimizer=None):
     return {metric: total.item() / count for metric, total in totals.items()}
 
 
-def train(run, device):
+def fit(run, device, backbone, checkpoint, train_loader, val_loader):
 
     cfg = run.config
     random.seed(cfg.seed)
     np.random.seed(cfg.seed)
     torch.manual_seed(cfg.seed)
 
-    backbone, crop_cfg, checkpoint = load_backbone()
-
-    model= HOIModel(backbone).to(device)
+    model= HOIModel(backbone, cfg.dropout).to(device)
     mesh = HandMesh().to(device)
 
     optimizer = torch.optim.AdamW((p for p in model.parameters() if p.requires_grad),
                                   lr=cfg.lr, weight_decay=cfg.weight_decay)
     
-    print("Indexing DexYCB and computing crop coverage...", flush=True)
-
-    train_loader, val_loader = make_loaders(crop_cfg, cfg, device)
-
     run.config.update(dict(device=device.type, ckpt=checkpoint.name, split_seed=SPLIT_SEED,
                            train_frames=len(train_loader.dataset), val_frames=len(val_loader.dataset)))
     
@@ -139,22 +145,21 @@ def train(run, device):
             best = val["loss"]
             torch.save(snapshot, folder / "best.pt")
             run.summary.update({"best_epoch": epoch, "best_val_loss": best})
-    
+
+    return best, folder / "best.pt"
+
 
 if __name__ == "__main__":
 
     if sys.platform == "darwin": # Needed for Mac
             os.environ.setdefault("PYOPENGL_PLATFORM", "darwin")
 
-    if torch.cuda.is_available():
-        device = torch.device("cuda")
-    elif torch.backends.mps.is_available():
-        device = torch.device("mps")
-    else:
-        device = torch.device("cpu")
-    
+    device = select_device()
     print(f"Training HOI on {device}")
 
     with wandb.init(project=PROJECT, job_type="hoi", config=CONFIG) as run:
-        train(run, device)
+        backbone, crop_cfg, checkpoint = load_backbone()
+        print("Indexing DexYCB and computing crop coverage...", flush=True)
+        train_loader, val_loader = make_loaders(crop_cfg, run.config, device)
+        fit(run, device, backbone, checkpoint, train_loader, val_loader)
     

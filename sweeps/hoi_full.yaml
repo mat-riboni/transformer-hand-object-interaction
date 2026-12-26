@@ -1,0 +1,17 @@
+
+name: hoi-full-train
+method: grid
+
+metric:
+  name: best_val_loss
+  goal: minimize
+
+parameters:
+  lr:
+    values: [8.0e-4]
+  weight_decay:
+    values: [2.0e-5]
+  dropout:
+    values: [0.1]
+  batch_size:
+    values: [32]

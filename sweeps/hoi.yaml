@@ -1,0 +1,22 @@
+name: hoi-heads
+method: bayes
+
+metric:
+  name: best_val_loss
+  goal: minimize
+
+parameters:
+  lr:
+    distribution: log_uniform_values
+    min: 1.0e-4
+    max: 3.0e-3
+  weight_decay:
+    distribution: log_uniform_values
+    min: 1.0e-5
+    max: 1.0e-2
+  dropout:
+    distribution: uniform
+    min: 0.0
+    max: 0.5
+  batch_size:
+    values: [32, 64, 128]
