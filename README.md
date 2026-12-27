@@ -238,6 +238,28 @@ All scripts are run **from the repo root**.
   writes `predictions/hamer_pretrained/test.npz` with `pred_verts`, `pred_joints`,
   `gt_verts`, `gt_joints` (meters, camera coordinates), plus `sequence`, `camera`, `frame` and `hand_side`.
 
+- **Evaluation** of a saved inference result:
+  ```bash
+  python eval_hamer.py predictions/hamer_pretrained/test.npz --out predictions/hamer_pretrained/test_metrics.json
+  ```
+  Reports MPJPE/MPVPE, wrist-relative and Procrustes-aligned errors (mm), and normalized
+  PCK AUC over thresholds from 0 to 50 mm for joints and vertices. The JSON output is
+  optional; without `--out`, metrics are printed to the terminal.
+
+  Metric definitions:
+  - **MPJPE / MPVPE**: mean Euclidean error over all joints / mesh vertices in camera
+    coordinates, without alignment (mm).
+  - **RRJ / RRV**: mean error after subtracting the ground-truth and predicted wrist
+    positions (joint 0) from their respective joints / vertices (mm).
+  - **PAJ / PAV**: mean error after independently aligning each predicted joint / vertex
+    set to its ground truth with an optimal similarity transform (rotation, translation,
+    and uniform scale; no reflection) (mm).
+  - **AUCJ / AUCV**: normalized area under the PCK curve for the unaligned errors;
+    **AUCJ_pa / AUCV_pa** use the Procrustes-aligned errors instead. PCK is the fraction
+    of points with error at or below each threshold, evaluated from 0 to 50 mm in 0.5 mm
+    steps. AUC is normalized to the range 0–1.
+  - **n_samples**: number of frames evaluated.
+
 - **Fine-tuning** (Part 2b): the ViT backbone stays frozen and only the `mano_head` is trained.
   ```bash
   wandb login                          # only once
