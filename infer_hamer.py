@@ -21,10 +21,15 @@ def main():
     parser.add_argument("--split", default="test", choices=["train", "val", "test"])
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--head", type=str)
     args = parser.parse_args()
 
     device = torch.device("cuda")
     model, model_cfg = load_model(args.ckpt, device)
+    if args.head:
+        head= torch.load(args.head, map_location=device)
+        model.mano_head.load_state_dict(head)
+
     _, ds = load_split(model_cfg, args.split)
     print(f"{args.split}: {len(ds)} frames with a hand")
 
