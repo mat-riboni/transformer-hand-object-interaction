@@ -24,10 +24,10 @@ def main():
     parser.add_argument("--head", type=str)
     args = parser.parse_args()
 
-    device = torch.device("cuda")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model, model_cfg = load_model(args.ckpt, device)
     if args.head:
-        head= torch.load(args.head, map_location=device)
+        head = torch.load(args.head, map_location=device)
         model.mano_head.load_state_dict(head)
 
     _, ds = load_split(model_cfg, args.split)

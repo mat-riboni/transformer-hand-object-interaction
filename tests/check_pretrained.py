@@ -9,16 +9,17 @@ from hamer_utils import load_model, load_split, to_camera
 
 
 def main():
-    device=torch.device("cuda")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model, model_cfg = load_model(device=device)
     test_data, ds = load_split(model_cfg, "test")
 
     # frames from a left-hand sequence + 4 from the others
     paths = [str(test_data.samples[i]) for i in ds.valid]
     left = [k for k, p in enumerate(paths) if "20200709_142446" in p][::25][:4]
-    right = [k for k, p in enumerate(paths) if "20200709_142802" in p][::25][:4]
+    right = [k for k, p in enumerate(
+        paths) if "20200709_142802" in p][::25][:4]
 
-    indices=left+right
+    indices = left+right
 
     loader = DataLoader(Subset(ds, indices), batch_size=8, shuffle=False)
     batch = next(iter(loader))

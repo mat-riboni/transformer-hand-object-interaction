@@ -258,6 +258,9 @@ All scripts are run **from the repo root**.
     **AUCJ_pa / AUCV_pa** use the Procrustes-aligned errors instead. PCK is the fraction
     of points with error at or below each threshold, evaluated from 0 to 50 mm in 0.5 mm
     steps. AUC is normalized to the range 0–1.
+  - **Metric direction**: lower is better for MPJPE, MPVPE, RRJ, RRV, PAJ, and PAV;
+    higher is better for AUCJ, AUCV, AUCJ_pa, and AUCV_pa (and for PCK at any threshold).
+    `n_samples` is a count, not a quality metric.
   - **n_samples**: number of frames evaluated.
 
 - **Fine-tuning** (Part 2b): the ViT backbone stays frozen and only the `mano_head` is trained.

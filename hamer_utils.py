@@ -11,9 +11,11 @@ from hamer_dataset import DexYCBDataset, HamerDexYCB
 SPLIT_SEED = 67  # same seed as EDA.ipynb: always use this one
 
 
-def load_model(ckpt=HAMER_CKPT, device="cuda"):
+def load_model(ckpt=HAMER_CKPT, device=None):
     """Load HaMeR from a checkpoint, on `device` and in eval mode. Returns (model, model_cfg)."""
     # HaMeR looks for its files in ./_DATA by default: point it to our copy
+    if device is None:
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     hamer.configs.CACHE_DIR_HAMER = str(HAMER_DATA_DIR)
     model, model_cfg = load_hamer(str(ckpt))
     return model.to(device).eval(), model_cfg
@@ -21,7 +23,7 @@ def load_model(ckpt=HAMER_CKPT, device="cuda"):
 
 def load_split(model_cfg, split="test", augment=False):
     """Return (DexYCBDataset, HamerDexYCB) for 'train', 'val' or 'test'."""
-    variants=None
+    variants = None
     if augment:
         variants = [
             (v2.ColorJitter(
@@ -29,7 +31,7 @@ def load_split(model_cfg, split="test", augment=False):
             )),
             (v2.GaussianBlur(kernel_size=9, sigma=2.0)),
             (v2.GaussianNoise(sigma=0.04)),
-        ]    
+        ]
     splits = DexYCBDataset.load_and_split_dataset(DEXYCB_DIR, variants, 0.5, seed=SPLIT_SEED)
     base = dict(zip(["train", "val", "test"], splits))[split]
     return base, HamerDexYCB(base, model_cfg)
@@ -69,8 +71,11 @@ def to_camera(out, batch):
     return pred_verts + cam_t[:, None], pred_joints + cam_t[:, None]
 
 
-def to_hamer_targets(batch, device="cuda"):
+def to_hamer_targets(batch, device=None):
     """DexYCB GT -> the targets of HaMeR's compute_loss (the opposite of to_camera)."""
+
+    if device is None:
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     right = batch["right"].to(device).float()
     B = right.shape[0]
