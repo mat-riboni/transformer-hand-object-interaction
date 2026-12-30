@@ -44,7 +44,7 @@ def _quats_wxyz_to_rotmats(quats: np.ndarrays) -> np.ndarray:
 
     return rot
 
-def _load_hoi_array(results_path: Path, n_samples: int, object_id_offset: int) -> dict[str, np.ndarray]:
+def _load_hoi_arrays(results_path: Path, n_samples: int, object_id_offset: int) -> dict[str, np.ndarray]:
     """Function to load HOI arrays from .npz file and validate them"""
     # load HOI arrays from .npz file
     with np.load(results_path, allow_pickle=False) as results:
@@ -120,13 +120,60 @@ def compute_add_for_object(model_verts: np.ndarray, pred_rot: np.ndarray, pred_t
 
     return add
 
-def compute_pd_for_object() -> np.ndarray:
+def compute_pd_for_object(mesh: trimesh.Trimesh, pred_hand_verts_cam: np.ndarray, pred_obj_rot: np.ndarray, pred_obj_trans: np.ndarray) -> np.ndarray:
     """Compute per-sample max hand-into-object Penetration Depth (mm)"""
-    pass
+    bounds_min, bounds_max = mesh.bounds[0], mesh.bounds[1] # axis-aligned bounding box of the mesh
+    n = len(pred_hand_verts_cam)    # number of samples
+    pd = np.zeros(n, dtype=np.float64)  # (sample, max penetration depth) array
 
-def evaluate_hoi_results() -> dict[str, float | int]:
+    for i in range(n):
+        hand_local = (pred_hand_verts_cam[i] - pred_obj_trans[i]) @ pred_obj_rot[i] # move the hand to the object, instead of moving the object to the hand
+        in_bbox = np.all((hand_local >= bounds_min) & (hand_local <= bounds_max), axis=1)   # check if x,y,z of hand vertices are inside bounding box of the object mesh
+        if not in_bbox.any():   # discard sample if no hand vertices are inside the bounding of the object
+            continue
+
+        pts = hand_local[in_bbox]   # hand vertices inside the bbox
+        inside = mesh.contains(pts) # hand vertices inside the mesh
+        if not inside.any():
+            continue
+
+        _, distance, _ = mesh.nearest.on_surface(pts[inside])
+        pd[i] = float(distance.max()) * 1000.0  # convert in mm
+
+    return pd
+
+def evaluate_hoi_results(results_path: Path, models_dir: Path, object_id_offset: int = 0) -> dict[str, float | int]:
     """Evaluate an HOI .npz: hand metrics via eval_hamer.py + object ADD and PD (mm)"""
-    pass
+    # Evaluate hand metrics and load hoi result arrays
+    hand_metrics = evaluate_hand_results(results_path)
+    n_samples = int(hand_metrics["n_samples"])
+    arrays = _load_hoi_arrays(results_path, n_samples, object_id_offset)
+
+    pred_verts = arrays["pred_verts"].astype(np.float64)
+    pred_t = arrays["pred_object_translation"].astype(np.float64)
+    gt_t = arrays["gt_object_translation"].astype(np.float64)
+    pred_R = _quats_wxyz_to_rotmats(arrays["pred_object_rotation"])
+    gt_R = _quats_wxyz_to_rotmats(arrays["gt_object_rotation"])
+    object_ids = arrays["object_id"]
+
+    add_per_sample = np.empty(n_samples, dtype=np.float64)
+    pd_per_sample = np.empty(n_samples, dtype=np.float64)
+
+    for oid in np.unique(object_ids):
+        idx = np.flatnonzero(object_ids == oid) # indices of samples with the current object id
+        mesh = _load_ycb_mesh(oid, models_dir)
+
+        model_verts = np.asarray(mesh.vertices, dtype=np.float64)
+
+        add_per_sample[idx] = compute_add_for_object(model_verts, pred_R[idx], pred_t[idx], gt_R[idx], gt_t[idx])
+        pd_per_sample[idx] = compute_pd_for_object(mesh, pred_verts[idx], pred_R[idx], pred_t[idx])
+
+    return {
+        **{k: v for k, v in hand_metrics.items() if k != "n_samples"},
+        "ADD": float(add_per_sample.mean()),
+        "PD": float(pd_per_sample.mean()),
+        "n_samples": n_samples
+    }
 
 def main() -> None:
     # Custom arguments for the script
