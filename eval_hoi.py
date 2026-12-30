@@ -1,7 +1,7 @@
 """Compute 3D hand and object HOI metrics from .npz produced by infer_hoi.py
 
 Usage:
-    python ...
+    python eval_hoi.py predictions/hoi-<run-id>/test.npz --models-dir /path/to/DexYCB/models --out results_hoi.json
 """
 
 import argparse
@@ -11,7 +11,6 @@ from pathlib import Path
 import numpy as np
 import trimesh
 
-from config import REPO_ROOT
 from eval_hamer import evaluate_results as evaluate_hand_results
 from hamer_dataset import YCB_CLASSES
 
@@ -20,14 +19,14 @@ OBJ_QUAT_KEYS = ("pred_object_rotation", "gt_object_rotation")
 
 HOI_ARRAY_KEYS = ("pred_verts", "object_id") + OBJ_TRANS_KEYS + OBJ_QUAT_KEYS
 
-def _quats_wxyz_to_rotmats(quats: np.ndarrays) -> np.ndarray:
+def quats_wxyz_to_rotmats(quats: np.ndarray) -> np.ndarray:
     """Converts unit quaternions [N, 4] (wxyz) to rotation matrices [N, 3, 3]"""
     q = quats.astype(np.float64)
     q = q / np.linalg.norm(q, axis=-1, keepdims=True)
-    w, x, y, z = q[:, 0], q[:, 1], q[:, 2], q[:, 3] # Extract quaterion components
+    w, x, y, z = q[:, 0], q[:, 1], q[:, 2], q[:, 3] # Extract quaternion components
     
     xx, yy, zz = x * x, y * y, z * z
-    xy, xz, yz = x * y, x * z, y + z
+    xy, xz, yz = x * y, x * z, y * z
     wx, wy, wz = w * x, w * y, w * z
 
     # Init and fill rot matrix
@@ -37,7 +36,7 @@ def _quats_wxyz_to_rotmats(quats: np.ndarrays) -> np.ndarray:
     rot[:, 0, 2] = 2.0 * (xz + wy)
     rot[:, 1, 0] = 2.0 * (xy + wz)
     rot[:, 1, 1] = 1.0 - 2.0 * (xx + zz)
-    rot[:, 1, 2] = 2.0 * (yz + wx)
+    rot[:, 1, 2] = 2.0 * (yz - wx)
     rot[:, 2, 0] = 2.0 * (xz - wy)
     rot[:, 2, 1] = 2.0 * (yz + wx)
     rot[:, 2, 2] = 1.0 - 2.0 * (xx + yy)
@@ -71,12 +70,12 @@ def _load_hoi_arrays(results_path: Path, n_samples: int, object_id_offset: int) 
             raise ValueError(f"{key} must have shape ({n_samples}, 4), got {array.shape}")
         if not np.issubdtype(array.dtype, np.number) or not np.isfinite(array).all():
             raise ValueError(f"{key} must contain only finite numeric values")
-        if np.any(np.linalg.astype(np.float64), axis=-1) == 0:
+        if np.any(np.linalg.norm(array.astype(np.float64), axis=-1) == 0):
             raise ValueError(f"{key} contains zero-norm quaternions")
 
     # Validate loaded object ids array
     obj_ids = arrays["object_id"]
-    if obj_ids.shape != (n_samples,) or not np.issubdtype(obj_ids.type, np.integer):
+    if obj_ids.shape != (n_samples,) or not np.issubdtype(obj_ids.dtype, np.integer):
         raise ValueError(
             f"object_id must be an integer array of shape ({n_samples},), "
             f"got dtype={obj_ids.dtype}, shape={obj_ids.shape}"
@@ -86,7 +85,7 @@ def _load_hoi_arrays(results_path: Path, n_samples: int, object_id_offset: int) 
     mapped_ids = obj_ids.astype(np.int64) + object_id_offset
     invalid = sorted(set(mapped_ids.tolist()) - set(YCB_CLASSES.keys()))
     if invalid:
-        msg = (" (objetc_id is probably 0-indexed [0..20], pass --object-id-offset 1 as additional argument to the script)" if 0 in invalid and object_id_offset == 0 else "")
+        msg = (" (object_id is probably 0-indexed [0..20], pass --object-id-offset 1 as additional argument to the script)" if 0 in invalid and object_id_offset == 0 else "")
         raise ValueError(f"Unknown YCB object_id values after offset: {invalid}{msg}")
     arrays["object_id"] = mapped_ids
 
@@ -96,7 +95,7 @@ def _load_hoi_arrays(results_path: Path, n_samples: int, object_id_offset: int) 
 def _load_ycb_mesh(obj_id: int, models_dir: Path) -> trimesh.Trimesh:
     """Load a YCB .obj mesh"""
     name = YCB_CLASSES[obj_id]
-    for file in ("textured_simple.obj", "textured_obj"):
+    for file in ("textured_simple.obj", "textured.obj"):
         mesh_path = models_dir / name / file
         if mesh_path.is_file():
             mesh = trimesh.load(str(mesh_path), force="mesh", process=True)
@@ -152,8 +151,8 @@ def evaluate_hoi_results(results_path: Path, models_dir: Path, object_id_offset:
     pred_verts = arrays["pred_verts"].astype(np.float64)
     pred_t = arrays["pred_object_translation"].astype(np.float64)
     gt_t = arrays["gt_object_translation"].astype(np.float64)
-    pred_R = _quats_wxyz_to_rotmats(arrays["pred_object_rotation"])
-    gt_R = _quats_wxyz_to_rotmats(arrays["gt_object_rotation"])
+    pred_R = quats_wxyz_to_rotmats(arrays["pred_object_rotation"])
+    gt_R = quats_wxyz_to_rotmats(arrays["gt_object_rotation"])
     object_ids = arrays["object_id"]
 
     add_per_sample = np.empty(n_samples, dtype=np.float64)
@@ -161,7 +160,7 @@ def evaluate_hoi_results(results_path: Path, models_dir: Path, object_id_offset:
 
     for oid in np.unique(object_ids):
         idx = np.flatnonzero(object_ids == oid) # indices of samples with the current object id
-        mesh = _load_ycb_mesh(oid, models_dir)
+        mesh = _load_ycb_mesh(int(oid), models_dir)
 
         model_verts = np.asarray(mesh.vertices, dtype=np.float64)
 
@@ -178,10 +177,10 @@ def evaluate_hoi_results(results_path: Path, models_dir: Path, object_id_offset:
 def main() -> None:
     # Custom arguments for the script
     parser = argparse.ArgumentParser(description="Compute 3D hand and object HOI metrics from .npz produced by infer_hoi.py")
-    parser.add_argument("results", dtype=Path, help=".npz file produced by infer_hoi.py")
+    parser.add_argument("results", type=Path, help=".npz file produced by infer_hoi.py")
     parser.add_argument("--models-dir", type=Path, required=True, help="Path to DexYCB models/ folder")
-    parser.add_argument("--object-id-offset", type=int, default=0, help="Add to object_id to fix indexes misaligning")
-    parser.add_argument("--out", dtype=Path, help="optional path to save the JSON metrics")
+    parser.add_argument("--object-id-offset", type=int, default=0, help="Add to object_id to fix misaligned indices")
+    parser.add_argument("--out", type=Path, help="optional path to save the JSON metrics")
     args = parser.parse_args()
 
     # Metrics evaluation and print
@@ -191,6 +190,7 @@ def main() -> None:
 
     # Save metrics to out path
     if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(output + "\n", encoding="utf-8")
         print(f"saved metrics to {args.out}")
 
