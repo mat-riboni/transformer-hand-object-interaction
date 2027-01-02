@@ -1,8 +1,17 @@
 """Helpers shared by the HaMeR scripts (sanity checks, inference, later fine-tuning)."""
+import os
+import sys
+
+if sys.platform == "win32":
+    os.environ.setdefault("PYOPENGL_PLATFORM", "win32")
+
 import hamer.configs
 import torch
 from hamer.models import load_hamer
 from hamer.utils.renderer import cam_crop_to_full
+
+if sys.platform == "win32" and os.environ.get("PYOPENGL_PLATFORM") == "win32":
+    os.environ.pop("PYOPENGL_PLATFORM", None)
 from torchvision.transforms import v2
 from calibration import load_intrinsics
 from config import DEXYCB_DIR, HAMER_CKPT, HAMER_DATA_DIR

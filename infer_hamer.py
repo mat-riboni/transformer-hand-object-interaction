@@ -7,7 +7,7 @@ import argparse
 
 import numpy as np
 import torch
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Subset
 from tqdm import tqdm
 
 from config import HAMER_CKPT, REPO_ROOT
@@ -22,7 +22,10 @@ def main():
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--head", type=str)
+    parser.add_argument("--limit", type=int, help="Only infer on the first N frames for a quick check")
     args = parser.parse_args()
+    if args.limit is not None and args.limit < 1:
+        parser.error("--limit must be positive")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model, model_cfg = load_model(args.ckpt, device)
@@ -31,6 +34,8 @@ def main():
         model.mano_head.load_state_dict(head)
 
     _, ds = load_split(model_cfg, args.split)
+    if args.limit is not None:
+        ds = Subset(ds, range(min(args.limit, len(ds))))
     print(f"{args.split}: {len(ds)} frames with a hand")
 
     loader = DataLoader(ds, batch_size=args.batch_size, shuffle=False, num_workers=args.workers)
@@ -59,7 +64,8 @@ def main():
 
     out_dir = REPO_ROOT / "predictions" / args.run
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"{args.split}.npz"
+    name = args.split if args.limit is None else f"{args.split}_first{args.limit}"
+    out_path = out_dir / f"{name}.npz"
     np.savez(out_path, **results)
     print(f"saved {out_path}  ({len(results['frame'])} frames)")
 

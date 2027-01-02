@@ -2,8 +2,17 @@
 # Run from the repo root:
 #   python -m tests.test_load_hamer
 
+import os
+import sys
+
+if sys.platform == "win32":
+    os.environ.setdefault("PYOPENGL_PLATFORM", "win32")
+
 import hamer.configs
 from hamer.models import load_hamer
+
+if sys.platform == "win32" and os.environ.get("PYOPENGL_PLATFORM") == "win32":
+    os.environ.pop("PYOPENGL_PLATFORM", None)
 
 import torch
 
@@ -12,7 +21,7 @@ from config import HAMER_CKPT, HAMER_DATA_DIR
 
 hamer.configs.CACHE_DIR_HAMER = str(HAMER_DATA_DIR)
 
-device = torch.device("cuda")
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 model, model_cfg = load_hamer(str(HAMER_CKPT))
 model.to(device).eval()
