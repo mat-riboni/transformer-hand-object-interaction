@@ -8,13 +8,16 @@ from config import CALIB_DIR, MANO_DIR
 import numpy as np
 from functools import lru_cache
 
+
 def load_meta(seq_dir):
     with open(Path(seq_dir) / "meta.yml") as f:
         return yaml.safe_load(f)
 
+
 @lru_cache(maxsize=None)
 def get_mano(mano_root, is_rhand):
     return MANO(str(mano_root), is_rhand, use_pca=True, num_pca_comps=45, flat_hand_mean=False)
+
 
 def get_gt_mesh(frame_path, calib_dir=CALIB_DIR, mano_root=MANO_DIR):
     """Return (vertices (778, 3), joints (21, 3), mano_pose(48, ), betas(10, ) faces (1538, 3)) in meters."""
@@ -27,18 +30,18 @@ def get_gt_mesh(frame_path, calib_dir=CALIB_DIR, mano_root=MANO_DIR):
 
 def mesh_from_pose(pose_m, meta, calib_dir=CALIB_DIR, mano_root=MANO_DIR):
     """Build the GT mesh from an already loaded DexYCB pose and sequence metadata."""
-    if np.all(pose_m==0):
+    if np.all(pose_m == 0):
         return None
 
-    betas = load_betas(meta["mano_calib"][0], calib_dir) #(10,)
+    betas = load_betas(meta["mano_calib"][0], calib_dir)  # (10,)
     is_rhand = meta["mano_sides"][0] == "right"
-    mano= get_mano(mano_root, is_rhand)
+    mano = get_mano(mano_root, is_rhand)
 
-    pose = torch.from_numpy(pose_m[:, :48]).float() #global rotation+ 45 PCA weights
-    trans = torch.from_numpy(pose_m[:, 48:])  #translation
+    pose = torch.from_numpy(pose_m[:, :48]).float()  # global rotation+ 45 PCA weights
+    trans = torch.from_numpy(pose_m[:, 48:])  # translation
 
     # HaMeR's MANO only takes rotation matrices: PCA -> axis-angle (+ mean hand) -> 3x3
-    pca_basis = torch.from_numpy(mano.np_hand_components).float() # (45, 45)
+    pca_basis = torch.from_numpy(mano.np_hand_components).float()  # (45, 45)
     pose = torch.cat([pose[:, :3], pose[:, 3:] @ pca_basis], dim=1) + mano.pose_mean
     rotmat = batch_rodrigues(pose.reshape(-1, 3)).reshape(1, 16, 3, 3)
 

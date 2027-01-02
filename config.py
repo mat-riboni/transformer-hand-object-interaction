@@ -17,5 +17,3 @@ HAMER_DIR = REPO_ROOT / "third_party" / "hamer"
 HAMER_DATA_DIR = HAMER_DIR / "_DATA"
 HAMER_CKPT = HAMER_DATA_DIR / "hamer_ckpts" / "checkpoints" / "hamer.ckpt"
 MANO_DIR = HAMER_DATA_DIR / "data" / "mano"   # converted MANO_{RIGHT,LEFT}.pkl
-
-

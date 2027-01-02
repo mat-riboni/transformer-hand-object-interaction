@@ -1,15 +1,17 @@
 """Helpers shared by the HaMeR scripts (sanity checks, inference, later fine-tuning)."""
 import os
 import sys
-import zipfile
 
-if sys.platform == "darwin":
-    os.environ.setdefault("PYOPENGL_PLATFORM", "darwin")
+if sys.platform == "win32":
+    os.environ.setdefault("PYOPENGL_PLATFORM", "win32")
 
 import hamer.configs
 import torch
 from hamer.models import load_hamer
 from hamer.utils.renderer import cam_crop_to_full
+
+if sys.platform == "win32" and os.environ.get("PYOPENGL_PLATFORM") == "win32":
+    os.environ.pop("PYOPENGL_PLATFORM", None)
 from torchvision.transforms import v2
 from calibration import load_intrinsics
 from config import DEXYCB_DIR, HAMER_CKPT, HAMER_DATA_DIR
@@ -18,9 +20,11 @@ from hamer_dataset import DexYCBDataset, HamerDexYCB
 SPLIT_SEED = 67  # same seed as EDA.ipynb: always use this one
 
 
-def load_model(ckpt=HAMER_CKPT, device="cuda"):
+def load_model(ckpt=HAMER_CKPT, device=None):
     """Load HaMeR from a checkpoint, on `device` and in eval mode. Returns (model, model_cfg)."""
     # HaMeR looks for its files in ./_DATA by default: point it to our copy
+    if device is None:
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     hamer.configs.CACHE_DIR_HAMER = str(HAMER_DATA_DIR)
     model, model_cfg = load_hamer(str(ckpt))
     return model.to(device).eval(), model_cfg
@@ -102,8 +106,11 @@ def to_camera(out, batch):
     return pred_verts + cam_t[:, None], pred_joints + cam_t[:, None]
 
 
-def to_hamer_targets(batch, device="cuda"):
+def to_hamer_targets(batch, device=None):
     """DexYCB GT -> the targets of HaMeR's compute_loss (the opposite of to_camera)."""
+
+    if device is None:
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     right = batch["right"].to(device).float()
     B = right.shape[0]
